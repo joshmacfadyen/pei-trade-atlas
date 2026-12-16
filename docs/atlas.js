@@ -6,7 +6,7 @@
  * Sections: setup and helpers / tooltip / chart furniture / commentary / margin / controls /
  *           Plate A / Plate B / Plate C / appendices / notes / goods search / views and start-up
  */
-function startAtlas(DATA, GEO){
+function startAtlas(DATA, GEO, COL){   // COL: the colonies' outlines (optional), tinted on Plate A
 "use strict";
 const DIRS=['Imports','Exports'];
 const CATS=DATA.cats, NC=CATS.length;
@@ -78,12 +78,20 @@ function placeTip(evt){
 }
 function showTip(evt,build){ tip.replaceChildren(); build(tip); tip.hidden=false; placeTip(evt); }
 function hideTip(){ tip.hidden=true; }
+/* the article with the largest value in a set of source entries, all its entries added together (over every return shown) */
+function largestEntry(es){
+  if(!es.length) return null;
+  const [a,[v,n]]=d3.rollups(es,g=>[d3.sum(g,e=>e[12]),g.length],e=>e[16]).reduce((x,y)=>y[1][0]>x[1][0]? y : x);
+  return el('span','k-ent',`Largest article: ${DATA.arts[a]}, ${gbp(v)}${n>1? ` over ${n} entries` : ', one entry'}${state.year<0&&YEARS.length>1? ' in all returns' : ''}`);
+}
 function topArticles(rows,n){ return d3.rollups(rows,v=>d3.sum(v,r=>r.v),r=>r.art).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([a])=>DATA.arts[a]); }
 function tipBreakdown(t,name,rows,extra){
-  const s=catSums(rows), tot=d3.sum(s);
+  // by SITC category, or, with one category chosen, by its divisions in the same colours as the map and margin
+  const S=rows.length&&rows[0].d!==rows[rows.length-1].d? null : subDiv(), s=S? S.sums(rows) : catSums(rows), tot=d3.sum(s);
   t.append(el('div','t-val',gbp(tot)), el('div','t-name',name), el('div','t-sub',lsd(tot)+(extra?', '+extra:'')));
+  if(S&&tot>0) t.append(el('div','t-note',`${CATS[state.cat].label} by SITC division`));
   const g=el('div','t-rows');
-  s.map((v,i)=>({v,i})).filter(d=>d.v>0).sort((a,b)=>b.v-a.v).forEach(d=>{ const k=el('span','t-key'); k.style.background=ccol(d.i); g.append(k, el('span',null,CATS[d.i].label), el('span','r',gbpS(d.v)), el('span','m',pct(d.v,tot))); });
+  s.map((v,i)=>({v,i})).filter(d=>d.v>0).sort((a,b)=>b.v-a.v).forEach(d=>{ const k=el('span','t-key'); k.style.background=S? S.col(d.i) : ccol(d.i); g.append(k, el('span',null,S? (S.keys[d.i]==='~'? '' : S.keys[d.i]+' ')+S.name(d.i) : CATS[d.i].label), el('span','r',gbpS(d.v)), el('span','m',pct(d.v,tot))); });
   if(tot>0) t.append(g);
   const top=topArticles(rows,3); if(top.length) t.append(el('div','t-note','Largest entries: '+top.join('; ')+'.'));
 }
@@ -123,6 +131,27 @@ function taper(p0,p1,w0,w1,bend,ctrl){
     const w=(w0+(w1-w0)*t)/2; A.push((x-ty*w).toFixed(1)+','+(y+tx*w).toFixed(1)); B.push((x+ty*w).toFixed(1)+','+(y-tx*w).toFixed(1)); }
   return {area:'M'+A.join('L')+'L'+B.reverse().join('L')+'Z', line:`M${p0[0].toFixed(1)},${p0[1].toFixed(1)}Q${c[0].toFixed(1)},${c[1].toFixed(1)} ${p1[0].toFixed(1)},${p1[1].toFixed(1)}`};
 }
+/* With one SITC category chosen, its divisions take the colours instead, so the commonest goods within it stand out.
+   Divisions are ranked by value in the current selection (trade, year, goods); the largest takes the category's own
+   hue and the next follow round the validated palette in order; past eight, the rest share the grey of "Other". */
+const SUB_HUES=DRAW_PREF.filter(k=>k!=='X');
+let SUBC={sig:null,v:null};
+function subDiv(){
+  if(state.cat<0) return null;
+  const sig=[state.cat,state.dir,state.year,state.search? state.search.label : ''].join('|');
+  if(SUBC.sig===sig) return SUBC.v;
+  const ranked=rank(cur(),'dk').map(d=>d[0]), start=Math.max(0,SUB_HUES.indexOf(CATS[state.cat].key)), hues=SUB_HUES.slice(start).concat(SUB_HUES.slice(0,start));
+  const keys=ranked.length>hues.length? ranked.slice(0,hues.length-1).concat(['~']) : ranked, idx=new Map(keys.map((k,i)=>[k,i]));
+  const hueOf=i=>keys[i]==='~'? 'X' : hues[i];
+  const v={keys, idx:dk=>idx.has(dk)? idx.get(dk) : idx.get('~'),
+    col:i=>`var(--s${hueOf(i)})`, on:i=>`var(--on-s${hueOf(i)})`,
+    name:i=>keys[i]==='~'? 'Other divisions' : (divInfo(keys[i]).label||divInfo(keys[i]).name).replace(/,.*$/,''),
+    sums:rows=>{ const a=new Array(keys.length).fill(0); for(const r of rows){ const j=v.idx(r.dk); if(j!=null) a[j]+=r.v; } return a; },
+    colOfDk:dk=>{ const j=v.idx(dk); return j==null? ccol(state.cat) : v.col(j); } };
+  SUBC={sig,v}; return v;
+}
+/* the pie of a set of rows: by SITC category, or by division when one category is chosen */
+function pieOfRows(g,rows,rf,opts={}){ const S=subDiv(), sums=S? S.sums(rows) : catSums(rows), t=d3.sum(sums); drawPie(g,sums,rf(t),S? {...opts,col:S.col,on:S.on,ranked:true} : opts); return t; }
 /* pie glyph: fixed category order, surface gaps and ring */
 const pieGen=d3.pie().sort(null).value(d=>d.v);
 function drawPie(g,sums,r,opts={}){
@@ -130,14 +159,15 @@ function drawPie(g,sums,r,opts={}){
   g.selectAll('*').remove();
   if(tot<=0||r<=0){ g.append('circle').attr('r',2.2).style('fill','var(--hair)'); return; }
   g.append('circle').attr('r',r+1.6).style('fill',ground);
-  if(r<4.5){ g.append('circle').attr('r',Math.max(r,2.8)).style('fill',ccol(d3.maxIndex(sums))).style('stroke','var(--ink-2)').style('stroke-opacity',.6).style('stroke-width',.7); return; }
-  const data=pieGen(sums.map((v,i)=>({v,i})).filter(d=>d.v>0).sort((a,b)=>DRANK.get(a.i)-DRANK.get(b.i)));
-  g.selectAll('path').data(data).join('path').attr('d',d3.arc().innerRadius(0).outerRadius(r)).style('fill',d=>ccol(d.data.i))
+  const colf=opts.col||ccol, onf=opts.on||oncol, rk=opts.ranked? (i=>i) : (i=>DRANK.get(i));
+  if(r<4.5){ g.append('circle').attr('r',Math.max(r,2.8)).style('fill',colf(d3.maxIndex(sums))).style('stroke','var(--ink-2)').style('stroke-opacity',.6).style('stroke-width',.7); return; }
+  const data=pieGen(sums.map((v,i)=>({v,i})).filter(d=>d.v>0).sort((a,b)=>rk(a.i)-rk(b.i)));
+  g.selectAll('path').data(data).join('path').attr('d',d3.arc().innerRadius(0).outerRadius(r)).style('fill',d=>colf(d.data.i))
     .style('stroke',ground).style('stroke-width',data.length>1?(opts.gap||(r>14?1.6:1)):0).style('stroke-linejoin','round');
   g.append('circle').attr('r',r).style('fill','none').style('stroke','var(--ink-2)').style('stroke-opacity',.55).style('stroke-width',.75);
   if(opts.labels){ const la=d3.arc().innerRadius(r*0.64).outerRadius(r*0.64);
     g.selectAll('text').data(data.filter(d=>d.endAngle-d.startAngle>0.34)).join('text').attr('transform',d=>`translate(${la.centroid(d)})`).attr('text-anchor','middle').attr('dy','0.35em')
-      .style('font-size','12.5px').style('font-weight',600).style('fill',d=>oncol(d.data.i)).text(d=>pct(d.data.v,tot)); }
+      .style('font-size','12.5px').style('font-weight',600).style('fill',d=>onf(d.data.i)).text(d=>pct(d.data.v,tot)); }
 }
 /* collision-aware labels around circular marks */
 function rectCircle(B,c){ const nx=Math.max(B.x,Math.min(c.x,B.x+B.w)), ny=Math.max(B.y,Math.min(c.y,B.y+B.h)); return (nx-c.x)**2+(ny-c.y)**2 < c.r*c.r; }
@@ -155,10 +185,11 @@ function placeLabels(items,W,H,bx,obs){
       if(c==='e'){x0=r+pad;y0=-h/2;} else if(c==='w'){x0=-r-pad-w;y0=-h/2;} else if(c==='n'){x0=-w/2;y0=-r-pad-h;} else if(c==='s'){x0=-w/2;y0=r+pad;}
       else { const sx=c[1]==='e'?1:-1, sy=c[0]==='s'?1:-1; x0=sx>0? r*k+pad-1 : -r*k-pad+1-w; y0=sy>0? r*k+pad-2 : -r*k-pad+2-h; }
       return {x0,y0}; };
-    const fits=B=>!(B.x<L.x0||B.y<L.y0||B.x+B.w>L.x1||B.y+B.h>L.y1) && !boxes.some(o=>boxHit(B,o)) && !circles.some((o,j)=>j!==idx&&rectCircle(B,o)) && !extra.some(o=>rectCircle(B,o));
+    const fits=B=>!(B.x<L.x0||B.y<L.y0||B.x+B.w>L.x1||B.y+B.h>L.y1) && !boxes.some((o,j)=>boxHit(j<fixedN? B : {x:B.x-10,y:B.y-3,w:B.w+20,h:B.h+6},o)) && !circles.some((o,j)=>j!==idx&&rectCircle(B,o)) && !extra.some(o=>rectCircle(B,o));
     let res=null;
     const tryAt=offs=>{ const bb=node.getBBox(), w=bb.width, h=bb.height, asc=-bb.y;
       for(const off of offs){ for(const c of cands){ const {x0,y0}=geom(c,d.r+off,w,h,4), B={x:d.x+x0,y:d.y+y0,w,h}; if(fits(B)) return {x0,y0,B,asc,lead:off>0}; } } return null; };
+    // labels keep a clear gap from one another, so two names on one line never read as one
     // 1 full label close in, 2 without its value line, 3 smaller type, 4 led further out into open space
     res=tryAt([0]);
     if(!res){ d.g.selectAll('tspan.lbl-v').style('display','none'); res=tryAt([0,12]); }
@@ -179,8 +210,7 @@ const boxHit=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 function yieldWater(sel,boxes){ sel.each(function(){ const n=this; if(n.style.display==='none') return; const b=n.getBBox(); if(boxes.some(o=>boxHit({x:b.x,y:b.y,w:b.width,h:b.height},o))) n.style.display='none'; }); }
 /* cartographic furniture */
 function neatline(svg,f){
-  svg.append('rect').attr('x',f.x0).attr('y',f.y0).attr('width',f.x1-f.x0).attr('height',f.y1-f.y0).style('fill','none').style('stroke','var(--ink)').style('stroke-width',1);
-  svg.append('rect').attr('x',f.x0+3).attr('y',f.y0+3).attr('width',f.x1-f.x0-6).attr('height',f.y1-f.y0-6).style('fill','none').style('stroke','var(--ink)').style('stroke-width',.4);
+  svg.append('rect').attr('x',f.x0).attr('y',f.y0).attr('width',f.x1-f.x0).attr('height',f.y1-f.y0).style('fill','none').style('stroke','var(--ink-2)').style('stroke-width',.8);
 }
 function scaleBar(svg,proj,x,y,kms,label){
   const a=proj([-63,46.2]), b=proj([-62,46.2]), pxKm=Math.hypot(b[0]-a[0],b[1]-a[1])/km([-63,46.2],[-62,46.2]);
@@ -254,15 +284,21 @@ function marginSelection(host,o){
   const sub=el('p','m-sub', tot>0? `${lsd(tot)}${k? ', '+pct(tot,all)+' of '+scopeAll():''}. Returns for ${yearLabel()}.` : `Nothing recorded in ${yearLabel()}.`);
   wrap.append(sub);
   if(o.pie && tot>0 && cs.filter(v=>v>0).length>1){ const w=o.pieSize||200, box=el('div','m-pie'); const svg=d3.select(box).append('svg').attr('width',w).attr('height',w).attr('viewBox',`${-w/2} ${-w/2} ${w} ${w}`).attr('role','img').attr('aria-label',`Pie chart of ${title} by SITC category`);
-    drawPie(svg.append('g'),cs,w/2-3,{labels:true,ground:'var(--paper)',gap:2}); wrap.append(box); }
+    pieOfRows(svg.append('g'),sel,()=>w/2-3,{labels:true,ground:'var(--paper)',gap:2}); wrap.append(box); }
   const h=el('h4',null,'By SITC category'); h.append(sup(3)); wrap.append(h);
-  const ul=el('div','key'); ul.setAttribute('role','group'); ul.setAttribute('aria-label','SITC categories'); const mx=d3.max(cs)||1;
+  if(YEARS.length>1) wrap.append(el('p','m-note brk-legend',`Each row: value, share, and a line across the returns (${yearsList()})${state.year>=0? '; the dot marks '+YEARS[state.year] : ''}.`));
+  const ul=el('div',YEARS.length>1? 'key spk' : 'key'); ul.setAttribute('role','group'); ul.setAttribute('aria-label','SITC categories'); const mx=d3.max(cs)||1;
+  // a line for each category across the returns: same trade, goods and selection, every year
+  const entsByCat=d3.group(DATA.entries.filter(e=>entryMatch(e,k)),e=>e[4]);
+  const catYear=d3.rollup(ROWS.filter(r=>r.d===state.dir&&goodsMatch(r.art,r.dk)&&(!k||keyMatch(k,r))),v=>d3.sum(v,r=>r.v),r=>r.cat,r=>r.y);
   const filtered=state.cat>=0||!!state.search, zeros=cs.filter(v=>!(v>0)).length;   // under a filter, empty categories are one line, not a column of "none"
   cs.map((v,i)=>({v,i})).sort((a,b)=>b.v-a.v||a.i-b.i).filter(d=>!filtered||d.v>0||state.cat===d.i).forEach(d=>{
     const li=el('div', d.v>0?'on':'zero'); const nm=el('span','k-name'); const sw=el('span','sw'); sw.style.background=ccol(d.i);
     const lab=el('span',null,CATS[d.i].label); nm.append(sw,lab); if(d.i===OTHER) lab.append(el('sup','n','4'));
     const bar=el('span','k-bar'); const fi=el('i'); fi.style.width=(d.v/mx*100)+'%'; fi.style.background=ccol(d.i); bar.append(fi);
-    li.append(nm, el('span','k-val',d.v>0?gbpS(d.v):'none'), el('span','k-pct',d.v>0?pct(d.v,tot):''), bar); li.title=`${CATS[d.i].name}: ${CATS[d.i].desc}`;
+    li.append(nm, el('span','k-val',d.v>0?gbpS(d.v):'none'), el('span','k-pct',d.v>0?pct(d.v,tot):''));
+    if(YEARS.length>1){ const ys=YEARS.map((y,j)=>((catYear.get(d.i)||new Map()).get(j))||0), sp=el('span','k-spark'); if(ys.some(v=>v>0)) sp.innerHTML=yearSpark(ys,state.year); sp.title=YEARS.map((y,j)=>`${y}: ${gbp(ys[j])}`).join(', '); li.append(sp); }
+    li.append(bar); { const le=largestEntry(entsByCat.get(d.i)||[]); if(le) li.append(le); } li.title=`${CATS[d.i].name}: ${CATS[d.i].desc}`;
     if(d.v>0||state.cat===d.i){ li.tabIndex=0; li.setAttribute('role','button'); li.setAttribute('aria-pressed',String(state.cat===d.i)); li.setAttribute('aria-label',`${CATS[d.i].label}: ${gbp(d.v)}. ${state.cat===d.i?'Show all categories':'Show only this category and break it down by division'}.`);
       const act=()=>{ state.cat=state.cat===d.i?-1:d.i; renderAll(); }; li.addEventListener('click',act); li.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); act(); } }); }
     ul.append(li);
@@ -280,33 +316,46 @@ function marginSelection(host,o){
    Ranked horizontal bars in the category's one hue, largest first, each with its name and figure (a meter
    list). A row with finer codes below it drills down; the crumbs climb back up. Scope = the key above:
    filters, goods search and whatever is pinned (not hovered, so the margin keeps still under the pointer). */
+/* word-sized line of a row's value in each return; the selected year, if any, gets a dot */
+function yearSpark(vals,sel){ const w=40, h=14, pad=2.5, mx=Math.max(...vals)||1, sx=i=>pad+(w-2*pad)*i/Math.max(1,vals.length-1), sy=v=>h-pad-(h-2*pad)*v/mx;
+  const d=vals.map((v,i)=>(i?'L':'M')+sx(i).toFixed(1)+','+sy(v).toFixed(1)).join('');
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--ink-2)" stroke-width="1.2" stroke-linejoin="round"/>${sel>=0? `<circle cx="${sx(sel)}" cy="${sy(vals[sel])}" r="2.2" fill="var(--ink)"/>` : ''}</svg>`; }
 const TIERS=[{word:'division',tier:'two',n:2},{word:'group',tier:'three',n:3},{word:'subgroup',tier:'four',n:4}];
 const BRK_TOP=8;
 function brkKey(e,depth){ if(depth===0) return e[17]; const c=e[5]||'', n=TIERS[depth].n; return c.length>=n? c.slice(0,n) : '~'; }
 function brkName(key,depth){ if(key==='~') return 'No finer code'; if(depth===0) return /^\d\d$/.test(key)? `${key} ${divInfo(key).name}` : divInfo(key).name; return `${key} ${sitcName(key)}`; }
 function breakdown(k){
   const sec=el('section','m-brk');
-  if(state.cat<0){ sec.append(el('p','m-note','Choose a category above to break it down by SITC division, group and subgroup.')); return sec; }
-  if(state.brkCat!==state.cat||state.brkDir!==state.dir){ state.brk=[]; state.brkAll=false; state.brkCat=state.cat; state.brkDir=state.dir; }
+  if(state.cat<0&&!k){ sec.append(el('p','m-note',`Choose a category above, or click ${state.dir===0? 'an origin' : 'a destination'}, band or harbour on the map, to break it down by SITC division, group and subgroup.`)); return sec; }
+  const scopeKey=state.cat+'|'+state.dir+'|'+(state.cat<0? k : '');
+  if(state.brkScope!==scopeKey){ state.brk=[]; state.brkAll=false; state.brkScope=scopeKey; }
   let rows=DATA.entries.filter(e=>entryMatch(e,k)); const path=[];
   for(let d=0; d<(state.brk||[]).length; d++){ const key=state.brk[d], sub=rows.filter(e=>brkKey(e,d)===key); if(!sub.length) break; rows=sub; path.push(key); }   // keep only the part of the path that still exists
   state.brk=path;
-  const depth=path.length, here=depth? brkName(path[depth-1],depth-1) : CATS[state.cat].label, T=TIERS[depth];
+  const rootName=state.cat>=0? CATS[state.cat].label : 'All divisions';
+  const depth=path.length, here=depth? brkName(path[depth-1],depth-1) : (state.cat>=0? rootName : (k? keyLabel(k) : rootName)), T=TIERS[depth];
+  const catOf=key=>{ if(state.cat>=0) return state.cat; const dk=depth? path[0] : key, i=CATS.findIndex(c=>c.key===String(dk)[0]); return i<0? OTHER : i; };
   const go=(p,all)=>{ state.brk=p; state.brkAll=!!all; state.brkFocus=true; updateView(); };
-  const h=el('h4',null,`${here} by SITC ${T.word} (tier ${T.tier})${k? ', '+keyLabel(k) : ''}`); sec.append(h);
+  const h=el('h4',null,`${here} by SITC ${T.word} (tier ${T.tier})${k&&(state.cat>=0||depth)? ', '+keyLabel(k) : ''}`); sec.append(h);
   if(depth){ const cr=el('nav','crumbs'); cr.setAttribute('aria-label','Breakdown path');
-    const steps=[[CATS[state.cat].label,[]], ...path.map((key,i)=>[brkName(key,i),path.slice(0,i+1)])];
+    const steps=[[rootName,[]], ...path.map((key,i)=>[brkName(key,i),path.slice(0,i+1)])];
     steps.forEach(([lab,p],i)=>{ if(i) cr.append(el('span',null,'/')); if(i===steps.length-1) cr.append(el('span',null,lab)); else { const b=el('button',null,lab); b.type='button'; b.addEventListener('click',()=>go(p)); cr.append(b); } });
     sec.append(cr); }
   const groups=d3.rollups(rows,v=>d3.sum(v,e=>e[12]),e=>brkKey(e,depth)).sort((a,b)=>b[1]-a[1]), tot=d3.sum(groups,g=>g[1]), mx=groups.length? groups[0][1] : 1;
   if(!groups.length){ sec.append(el('p','m-note','Nothing recorded for this selection.')); return sec; }
+  // a line for each row across the returns: same filters and selection, every year
+  const allYears=DATA.entries.filter(e=>e[0]===state.dir&&(state.cat<0||e[4]===state.cat)&&goodsMatch(e[16],e[17])&&(!k||keyMatch(k,{pl:e[2],po:e[3]}))&&path.every((key,d)=>brkKey(e,d)===key));
+  const perYear=d3.rollup(allYears,v=>d3.sum(v,e=>e[12]),e=>brkKey(e,depth),e=>e[1]);
+  if(YEARS.length>1) sec.append(el('p','m-note brk-legend',`Each row: value, share, and a line across the returns (${yearsList()})${state.year>=0? '; the dot marks '+YEARS[state.year] : ''}.`));
   const list=el('div','key brk'); list.setAttribute('role','group'); list.setAttribute('aria-label',h.textContent);
   const shown=state.brkAll? groups : groups.slice(0,BRK_TOP); let first=null;
   shown.forEach(([key,v])=>{
     const sub=rows.filter(e=>brkKey(e,depth)===key), drill=depth<TIERS.length-1&&key!=='~'&&sub.some(e=>(e[5]||'').length>=TIERS[depth+1].n);
-    const row=el('div', drill? 'on' : ''), nm=el('span','k-name'); nm.append(el('span',null,brkName(key,depth)));
-    const bar=el('span','k-bar'), fi=el('i'); fi.style.width=(v/mx*100)+'%'; fi.style.background=ccol(state.cat); bar.append(fi);
-    row.append(nm, el('span','k-val',gbpS(v)), el('span','k-pct',pct(v,tot)), bar);
+    const S=subDiv(), c=S? S.colOfDk(depth? path[0] : key) : ccol(catOf(key));
+    const row=el('div', drill? 'on' : ''), nm=el('span','k-name'), sw=el('span','sw'); sw.style.background=c; nm.append(sw, el('span',null,brkName(key,depth)));
+    const bar=el('span','k-bar'), fi=el('i'); fi.style.width=(v/mx*100)+'%'; fi.style.background=c; bar.append(fi);
+    const ys=YEARS.map((y,j)=>((perYear.get(key)||new Map()).get(j))||0), sp=el('span','k-spark'); sp.innerHTML=yearSpark(ys,state.year); sp.title=YEARS.map((y,j)=>`${y}: ${gbp(ys[j])}`).join(', ');
+    row.append(nm, el('span','k-val',gbpS(v)), el('span','k-pct',pct(v,tot)), sp, bar); { const le=largestEntry(sub); if(le) row.append(le); }
     if(drill){ row.tabIndex=0; row.setAttribute('role','button'); row.setAttribute('aria-label',`${brkName(key,depth)}: ${gbp(v)}, ${pct(v,tot)}. Break it down by ${TIERS[depth+1].word}.`); row.title=`Break down by ${TIERS[depth+1].word}`;
       const act=()=>go([...path,key]); row.addEventListener('click',act); row.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); act(); } }); if(!first) first=row; }
     list.append(row); });
@@ -314,7 +363,7 @@ function breakdown(k){
   const ml=el('div','mlinks');
   if(groups.length>BRK_TOP){ const b=el('button','textbtn',state.brkAll? `Show the largest ${BRK_TOP}` : `Show all ${groups.length} ${T.word}s`); b.type='button'; b.addEventListener('click',()=>go(path,!state.brkAll)); ml.append(b); }
   { const b=el('button','textbtn','Open this breakdown in the sunburst (Plate C)'); b.type='button';
-    b.addEventListener('click',()=>{ state.hier=1; C.pending=['c'+state.cat, ...path.map((key,i)=>['d','g','s'][i]+key)]; setView('sunburst',true); }); ml.append(b); }
+    b.addEventListener('click',()=>{ state.hier=1; const ci=state.cat>=0? state.cat : (depth? catOf(path[0]) : -1); C.pending=ci>=0? ['c'+ci, ...path.map((key,i)=>['d','g','s'][i]+key)] : null; setView('sunburst',true); }); ml.append(b); }
   sec.append(ml);
   if(state.brkFocus){ state.brkFocus=false; setTimeout(()=>{ (first||sec.querySelector('.crumbs button')||h).focus?.(); },0); }   // keyboard users stay in the panel after drilling
   if(!first) h.tabIndex=-1;
@@ -322,14 +371,15 @@ function breakdown(k){
 }
 function harbourList(onChange){
   const rows=cur(), list=rank(rows,'po'), sec=el('section','m-harb');
-  const h=el('h4',null, state.dir===0? 'Leading category by harbour of entry' : 'Leading category by harbour of shipment'); sec.append(h);
+  const what=state.cat>=0? 'division' : 'category', h=el('h4',null, state.dir===0? `Leading ${what} by harbour of entry` : `Leading ${what} by harbour of shipment`); sec.append(h);
   const ol=el('div','harb'); ol.setAttribute('role','group'); ol.setAttribute('aria-label','Harbours, largest first');
   list.forEach(([po,v])=>{
-    const cs=catSums(rows.filter(r=>r.po===po)), ci=d3.maxIndex(cs), li=el('div'); li.dataset.po=po;
+    const S=subDiv(), pr=rows.filter(r=>r.po===po), cs=S? S.sums(pr) : catSums(pr), ci=d3.maxIndex(cs), li=el('div'); li.dataset.po=po;
+    const colf=S? S.col : ccol, nameOf=i=>S? S.name(i) : CATS[i].label;
     li.append(el('span','h-name',PORTS[po].name), el('span','h-val',gbpS(v)));
-    const bar=el('span','h-bar'); DRAW.forEach(i=>{ const x=cs[i]; if(x>0){ const s=el('i'); s.style.flex=String(x); s.style.background=ccol(i); bar.append(s);} }); bar.setAttribute('aria-hidden','true');
-    const lead=el('span','h-lead'); const sw=el('span','sw'); sw.style.background=ccol(ci); lead.append(sw, document.createTextNode(state.cat>=0? `${pct(v,sum(rows))} of the category` : `${CATS[ci].label}, ${pct(cs[ci],v)}`));
-    li.append(bar,lead); li.tabIndex=0; li.setAttribute('role','button'); li.setAttribute('aria-label',`${PORTS[po].name}, ${gbp(v)}. Leading: ${CATS[ci].label}, ${pct(cs[ci],v)}. Select to pin.`);
+    const bar=el('span','h-bar'); (S? cs.map((x,i)=>i) : DRAW).forEach(i=>{ const x=cs[i]; if(x>0){ const s=el('i'); s.style.flex=String(x); s.style.background=colf(i); bar.append(s);} }); bar.setAttribute('aria-hidden','true');
+    const lead=el('span','h-lead'); const sw=el('span','sw'); sw.style.background=colf(ci); lead.append(sw, document.createTextNode(`${nameOf(ci)}, ${pct(cs[ci],v)}`+(S? `; ${pct(v,sum(rows))} of the category` : '')));
+    li.append(bar,lead); li.tabIndex=0; li.setAttribute('role','button'); li.setAttribute('aria-label',`${PORTS[po].name}, ${gbp(v)}. Leading: ${nameOf(ci)}, ${pct(cs[ci],v)}. Select to pin.`);
     const key='po:'+po;
     li.addEventListener('pointerenter',()=>{ if(state.hover!==key){ state.hover=key; onChange(); } });
     li.addEventListener('pointerleave',()=>{ if(state.hover!==null){ state.hover=null; onChange(); } });
@@ -357,6 +407,7 @@ function seg(id,items,getter,setter){ const host=document.getElementById(id); ho
   items.forEach(([val,label])=>{ const b=el('button',null,label); b.type='button'; b.id=id+'-'+String(val).replace(/^-/,'neg').replace(/\W/g,''); b.setAttribute('aria-pressed',String(getter()===val)); b.addEventListener('click',()=>setter(val)); host.append(b); }); }
 function renderControls(){
   seg('f-dir',[[0,'Imports'],[1,'Exports']],()=>state.dir,v=>{ state.dir=v; renderAll(); });
+  seg('a-mode',[['map','Flow map'],['both','Both directions'],['compare','Compare returns']],()=>A.mode,v=>{ A.mode=v; state.hover=null; renderControls(); if(state.view==='flow-map') renderA(); });
   seg('f-year',[[-1,'All'],...YEARS.map((y,i)=>[i,String(y)])],()=>state.year,v=>{ state.year=v; renderAll(); });
   seg('f-hier',[[0,`${PlaceWord()}, SITC tiers, harbour`],[1,`SITC tiers, ${placeWord()}`],[2,`Harbour, ${placeWord()}, SITC tiers`]],()=>state.hier,v=>{ state.hier=v; renderSunburst(); renderControls(); });
   seg('f-tv',[['place',PlaceWord()],['port','Harbour']],()=>state.tableBy,v=>{ state.tableBy=v; renderTable(); renderControls(); });
@@ -378,7 +429,27 @@ function setFoot(id){ const f=document.getElementById(id); f.replaceChildren(doc
 /* =========================================================
    Plate A
    ========================================================= */
-const A={zt:d3.zoomIdentity, zp:d3.zoomIdentity, W:0, WP:0};
+const A={zt:d3.zoomIdentity, zp:d3.zoomIdentity, W:0, WP:0, mode:'map'};   // mode: 'map' | 'both' | 'compare'
+const DIRCOL=d=>d===0? 'var(--flow-imp)' : 'var(--flow-exp)';
+const bothRows=()=>ROWS.filter(r=>(state.year<0||r.y===state.year)&&(state.cat<0||r.cat===state.cat)&&goodsMatch(r.art,r.dk));
+const aRows=()=>A.mode==='both'? bothRows() : cur();   // what the map draws: one direction, or both
+/* a pie of imports against exports, for "Both directions" */
+function drawDirPie(g,vals,r){
+  const tot=vals[0]+vals[1]; g.selectAll('*').remove();
+  if(tot<=0||r<=0){ g.append('circle').attr('r',2.2).style('fill','var(--hair)'); return; }
+  g.append('circle').attr('r',Math.max(r,2.8)+1.6).style('fill','var(--sea)');
+  const data=pieGen(vals.map((v,i)=>({v,i})).filter(d=>d.v>0));
+  g.selectAll('path').data(data).join('path').attr('d',d3.arc().innerRadius(0).outerRadius(Math.max(r,2.8))).style('fill',d=>DIRCOL(d.data.i))
+    .style('stroke','var(--sea)').style('stroke-width',data.length>1? 1.2 : 0); }
+/* the point of a colony's land, inside frame f, furthest from its outline and from the frame's edge; returned as lon/lat */
+function colonySpot(ft,proj,f,W){
+  const V=[]; ft.geometry.coordinates.forEach(poly=>poly[0].forEach(c=>{ const a=proj(c); if(a) V.push(a); }));
+  let best=null, bd=-1; const step=Math.max(8,Math.round(W/70));
+  for(let x=f.x0+step;x<f.x1;x+=step) for(let y=f.y0+step;y<f.y1;y+=step){ const ll=proj.invert([x,y]); if(!ll||!d3.geoContains(ft,ll)) continue;
+    let d=Math.min(x-f.x0,f.x1-x,y-f.y0,f.y1-y)*0.8; for(const v of V){ const e=Math.hypot(v[0]-x,v[1]-y); if(e<d){ d=e; if(d<=bd) break; } } if(d>bd){ bd=d; best=ll; } }
+  return best; }
+/* shift a projected line sideways by o pixels (for imports and exports side by side) */
+function shiftLine(pts,o){ return pts.map((q,i)=>{ const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)], tx=b[0]-a[0], ty=b[1]-a[1], l=Math.hypot(tx,ty)||1; return [q[0]-ty/l*o, q[1]+tx/l*o]; }); }
 const imp=()=>state.dir===0;
 /* smooth a projected polyline (Catmull-Rom) and build a ribbon that tapers from w0 to w1 */
 function smoothLine(pts){
@@ -421,43 +492,69 @@ function makeZoom(svg,f,onZoom,onEnd){
 }
 
 function renderA(){
-  document.getElementById('a-title').textContent = `${DIRS[state.dir]} by ${placeWord()} and harbour, ${yearLabel()}`;
+  const mode=A.mode, cmp=document.getElementById('a-compare');
+  document.querySelectorAll('#view-flow-map .when-map').forEach(e=>e.hidden=mode==='compare');
+  cmp.hidden=mode!=='compare';
+  if(mode==='compare'){ document.getElementById('a-region').replaceChildren(); document.getElementById('a-pei').replaceChildren(); A.flows=A.hG=A.placeG=A.portG=null; A.layoutRegion=null; renderACompare(); document.getElementById('a-margin').replaceChildren(); updateA(); return; }
+  cmp.replaceChildren(); renderAMap(mode==='both');
+}
+function renderAMap(both){
+  document.getElementById('a-title').textContent = both? `Imports and exports by partner and harbour, ${yearLabel()}` : `${DIRS[state.dir]} by ${placeWord()} and harbour, ${yearLabel()}`;
   const host=document.getElementById('a-region'); host.replaceChildren();
   const W=Math.max(320,host.clientWidth||860), H=Math.round(Math.min(620,Math.max(300,W*0.6)));
   if(A.W!==W){ A.zt=d3.zoomIdentity; A.W=W; }
-  const all=base(), rows=cur(), narrow=W<560;
+  const all=both? ROWS.filter(r=>state.year<0||r.y===state.year) : base(), rows=aRows(), narrow=W<560;
   const f={x0:34,y0:4,x1:W-4,y1:H-22};
   const ext={type:'MultiPoint',coordinates:[[-72.2,41.7],[-50.8,41.7],[-72.2,50],[-50.8,50],[-61.5,41.3],[-61.5,50.4]]};
   const base0=d3.geoConicConformal().parallels([43,49]).rotate([61.5,0]).fitExtent([[f.x0+6,f.y0+6],[f.x1-6,f.y1-6]],ext);
   const s0=base0.scale(), t0=base0.translate();
   const projAt=t=>d3.geoConicConformal().parallels([43,49]).rotate([61.5,0]).scale(s0*t.k).translate([t0[0]*t.k+t.x,t0[1]*t.k+t.y]);
   const svg=d3.select(host).append('svg').attr('viewBox',`0 0 ${W} ${H}`).attr('width',W).attr('height',H).attr('role','group')
-    .attr('aria-label',`Map of ${dirL()} between Prince Edward Island harbours and their ${placeWord()}s, with modelled sea routes. Zoomable. Arrow keys move between routes, harbours and places.`);
+    .attr('aria-label',`Map of ${both? 'imports and exports' : dirL()} between Prince Edward Island harbours and their ${both? 'partner' : placeWord()}s, with modelled sea routes. Zoomable. Arrow keys move between routes, harbours and places.`);
   svg.append('clipPath').attr('id','clipA').append('rect').attr('x',f.x0).attr('y',f.y0).attr('width',f.x1-f.x0).attr('height',f.y1-f.y0);
   const g=svg.append('g').attr('clip-path','url(#clipA)');
   g.append('rect').attr('x',f.x0).attr('y',f.y0).attr('width',f.x1-f.x0).attr('height',f.y1-f.y0).style('fill','var(--sea)');
   const gGrat=g.append('path').datum(d3.geoGraticule().extent([[-90,30],[-40,58]]).step([5,2])()).style('fill','none').style('stroke','var(--grat)');
   const gWL=g.append('g').selectAll('path').data(GEO.region.features).join('path').style('fill','none').style('stroke','var(--waterline)').style('stroke-width',5).style('stroke-linejoin','round');
   const gLand=g.append('g').selectAll('path').data(GEO.region.features).join('path').style('fill',d=>d.properties.pei?'var(--land-pei)':'var(--land)').style('stroke','var(--coast)').style('stroke-width',.7);
+  const gTint=g.append('g');
   const gLoc=g.append('path').style('fill','none').style('stroke','var(--ink)').style('stroke-width',.8);
-  const gBord=g.append('g').selectAll('path').data(GEO.borders.geometries).join('path').style('fill','none').style('stroke','var(--boundary)').style('stroke-width',1).style('stroke-dasharray','6 2 1.5 2');
+  const gBord=g.append('g').selectAll('path').data(GEO.borders.geometries).join('path').style('fill','none').style('stroke','var(--boundary)').style('stroke-width',.6).style('stroke-opacity',.7).style('stroke-dasharray','5 2 1.5 2');
   const gWater=g.append('g').selectAll('text').data([['Gulf of St. Lawrence',[-61.4,48.45]],['Atlantic Ocean',[-57.2,43.1]],['Strait of Canso',[-61.05,45.62]]]).join('text').attr('class','water').attr('text-anchor','middle').text(d=>d[0]);
 
   const plTot=d3.rollup(all,v=>d3.sum(v,r=>r.v),r=>r.pl), poTot=d3.rollup(all,v=>d3.sum(v,r=>r.v),r=>r.po);
+  /* The returns record the colony or country, not the port the goods left from. So a colony on the map is tinted as a
+     whole, its pie sits on its own land, and its routes (modelled from a representative port) fade in from it with no
+     starting point drawn. Places off the map keep their pie at the map edge, unfaded. */
+  const colOf=i=>COL&&COL.features.find(ft=>ft.properties.name===PLACES[i].name);
+  gTint.selectAll('path').data(PLACES.map((q,i)=>i).filter(i=>plTot.get(i)&&!PLACES[i].off&&colOf(i))).join('path').attr('class','col-tint').style('fill','var(--flow)').style('fill-opacity',.11);
+  A.pieAt=new Map();
+  PLACES.forEach((q,i)=>{ const ft=plTot.get(i)&&!q.off&&colOf(i); if(!ft) return; const best=colonySpot(ft,base0,f,W); if(best) A.pieAt.set(i,best); });
   A.r=d3.scaleSqrt().domain([0,d3.max(plTot.values())||1]).range([0,Math.max(16,Math.min(32,W*0.037))]);
-  const pairAll=d3.rollup(all.filter(r=>mappable(r.pl)&&portOK(r.po)),v=>d3.sum(v,r=>r.v),r=>r.pl+':'+r.po);
+  const pairAll=d3.rollup(all.filter(r=>mappable(r.pl)&&portOK(r.po)),v=>d3.sum(v,r=>r.v),r=>r.pl+':'+r.po+':'+r.d);
   A.w=d3.scaleLinear().domain([0,d3.max(pairAll.values())||1]).range([0,Math.max(7,Math.min(14,W*0.017))]);
-  const pairs=d3.rollups(rows.filter(r=>mappable(r.pl)&&portOK(r.po)),v=>d3.sum(v,r=>r.v),r=>r.pl,r=>r.po).flatMap(([pl,arr])=>arr.map(([po,v])=>({pl,po,v}))).sort((a,b)=>b.v-a.v);
-  A.flows=g.append('g').selectAll('path').data(pairs).join('path').attr('class','flow');
+  const pairs=d3.rollups(rows.filter(r=>mappable(r.pl)&&portOK(r.po)),v=>d3.sum(v,r=>r.v),r=>r.pl,r=>r.po,r=>r.d).flatMap(([pl,a1])=>a1.flatMap(([po,a2])=>a2.map(([d,v])=>({pl,po,d,v})))).sort((a,b)=>b.v-a.v);
+  const defs=svg.append('defs');
+  defs.append('filter').attr('id','blurA').attr('x','-10%').attr('y','-10%').attr('width','120%').attr('height','120%').append('feGaussianBlur').attr('stdDeviation',3);
+  const rg=defs.append('radialGradient').attr('id','fadeGradA'); rg.append('stop').attr('offset',0).attr('stop-color','#000'); rg.append('stop').attr('offset',.22).attr('stop-color','#000'); rg.append('stop').attr('offset',1).attr('stop-color','#fff');
+  const gFlows=g.append('g'); A.fadeC=[]; const fadeR=Math.max(46,Math.min(80,W*0.08));
+  // per partner: a soft corridor (the course is modelled), and a fade from the colony (the port of departure is not recorded)
+  d3.groups(pairs,d=>d.pl).forEach(([pl,ps])=>{ const pg=gFlows.append('g');
+    if(A.pieAt.has(pl)){ const m=defs.append('mask').attr('id',`fadeA-${pl}`).attr('maskUnits','userSpaceOnUse').attr('x',0).attr('y',0).attr('width',W).attr('height',H);
+      m.append('rect').attr('width',W).attr('height',H).style('fill','#fff'); A.fadeC.push([m.append('circle').attr('r',fadeR).style('fill','url(#fadeGradA)'),pl]); pg.attr('mask',`url(#fadeA-${pl})`); }
+    pg.append('g').attr('filter','url(#blurA)').selectAll('path').data(ps).join('path').attr('class','corr').style('fill','var(--flow)').style('fill-opacity',.1);
+    pg.append('g').selectAll('path').data(ps).join('path').attr('class','flow'); });
+  A.flows=gFlows.selectAll('path.flow'); A.corrP=gFlows.selectAll('path.corr');
   const hits=g.append('g').selectAll('path').data(pairs).join('path').attr('class','flow-hit').style('stroke-width',d=>Math.max(10,A.w(d.v)+5));
-  bindNode(hits,d=>`rt:${d.pl}:${d.po}`,(t,d)=>tipBreakdown(t,keyLabel(`rt:${d.pl}:${d.po}`),rows.filter(r=>r.pl===d.pl&&r.po===d.po),'modelled sea route'),d=>`${keyLabel(`rt:${d.pl}:${d.po}`)}: ${gbp(d.v)}`,updateA);
+  const dirNote=d=>both? (d.d===0? 'imports, ' : 'exports, ') : '';
+  bindNode(hits,d=>`rt:${d.pl}:${d.po}`,(t,d)=>tipBreakdown(t,keyLabel(`rt:${d.pl}:${d.po}`),rows.filter(r=>r.pl===d.pl&&r.po===d.po&&r.d===d.d),dirNote(d)+'modelled sea route'),d=>`${keyLabel(`rt:${d.pl}:${d.po}`)}, ${dirNote(d)}${gbp(d.v)}`,updateA);
   // harbours on the regional map: dots, names once zoomed in
   const pl0=PORTS.map((p,i)=>i).filter(i=>poTot.get(i)&&portOK(i));
   A.hG=g.append('g').selectAll('g').data(pl0).join('g');
-  const poLead=new Map(d3.rollups(rows.filter(r=>portOK(r.po)),v=>d3.maxIndex(catSums(v)),r=>r.po));   // leading category at each harbour, shown at Island zoom
+  const SA=both? null : subDiv(), poLead=new Map(d3.rollups(rows.filter(r=>portOK(r.po)),v=>d3.maxIndex(SA? SA.sums(v) : catSums(v)),r=>r.po));   // leading category at each harbour, shown at Island zoom
   A.hG.append('circle').attr('class','hdot').attr('r',2).style('fill','var(--ink)').style('stroke','var(--sea)').style('stroke-width',1);
   A.hG.append('text').attr('class','halo').each(function(i){ const t=d3.select(this); t.append('tspan').attr('class','lbl').style('font-size','12px').text(PORTS[i].name);
-    if(poLead.has(i)) t.append('tspan').attr('class','lbl-v').attr('dy','1.2em').text(shortCat(poLead.get(i))); });
+    if(poLead.has(i)) t.append('tspan').attr('class','lbl-v').attr('dy','1.2em').text(SA? SA.name(poLead.get(i)).replace(/ and .*/,'') : shortCat(poLead.get(i))); });
   A.hG.append('circle').attr('class','node-hit').attr('r',7);
   bindNode(A.hG.select('.node-hit'),i=>`po:${i}`,(t,i)=>tipBreakdown(t,PORTS[i].name,rows.filter(r=>r.po===i)),i=>`${PORTS[i].name}, ${gbp(poTot.get(i)||0)}`,updateA);
   // places
@@ -473,7 +570,7 @@ function renderA(){
     t.append('tspan').attr('class','lbl-c').text(PLACES[d.i].name);
     if(!narrow) t.append('tspan').attr('class','lbl-v').attr('dy','1.25em').text(`${vc?gbpS(vc):'none recorded'}${d.off? ', '+kmLabel(d.i)+' away':''}`); });
   A.placeG.append('circle').attr('class','node-hit').attr('r',d=>Math.max(13,A.r(plTot.get(d.i))+4));
-  bindNode(A.placeG.select('.node-hit'),d=>`pl:${d.i}`,(t,d)=>tipBreakdown(t,PLACES[d.i].name,rows.filter(r=>r.pl===d.i),`drawn at ${PLACES[d.i].rep}`),d=>`${PLACES[d.i].name}, ${gbp(plTot.get(d.i)||0)}`,updateA);
+  bindNode(A.placeG.select('.node-hit'),d=>`pl:${d.i}`,(t,d)=>tipBreakdown(t,PLACES[d.i].name,rows.filter(r=>r.pl===d.i),A.pieAt.has(d.i)? `routes modelled from ${PLACES[d.i].rep}; port of departure not recorded` : `drawn at ${PLACES[d.i].rep}`),d=>`${PLACES[d.i].name}, ${gbp(plTot.get(d.i)||0)}`,updateA);
   // furniture outside the clip
   neatline(svg,f); const furn=svg.append('g');
 
@@ -482,11 +579,16 @@ function renderA(){
     gGrat.attr('d',path); gWL.attr('d',path); gLand.attr('d',path); gBord.attr('d',path);
     gWater.attr('x',d=>p(d[1])[0]).attr('y',d=>p(d[1])[1]).style('display',d=>d[0]==='Strait of Canso'&&t.k<3?'none':null);
     if(A.insetBox&&t.k<2.5){ const [x0,y0,x1,y1]=A.insetBox, ring=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]], q=[]; ring.forEach((a,i)=>{ const b=ring[(i+1)%4]; for(let j=0;j<8;j++) q.push(p([a[0]+(b[0]-a[0])*j/8,a[1]+(b[1]-a[1])*j/8])); }); gLoc.attr('d','M'+q.map(v=>v.join(',')).join('L')+'Z').style('display',null); } else gLoc.style('display','none');
-    A.flows.each(function(d){ const pts=smoothLine(((DATA.routes[d.pl]||[])[d.po]||[[PLACES[d.pl].ax??PLACES[d.pl].lon,PLACES[d.pl].ay??PLACES[d.pl].lat],[PORTS[d.po].lon,PORTS[d.po].lat]]).map(c=>p(c))), w=Math.max(0.8,A.w(d.v)), rb=imp()? ribbon(pts,w,Math.max(0.7,w*0.45)) : ribbon(pts.slice().reverse(),w,Math.max(0.7,w*0.45)); d.rb=rb; d.pts=pts; d.wpx=w; d3.select(this).attr('d',rb.area); });
+    A.flows.each(function(d){ const pts=smoothLine(((DATA.routes[d.pl]||[])[d.po]||[[PLACES[d.pl].ax??PLACES[d.pl].lon,PLACES[d.pl].ay??PLACES[d.pl].lat],[PORTS[d.po].lon,PORTS[d.po].lat]]).map(c=>p(c))), w=Math.max(0.8,A.w(d.v)), sp=both? shiftLine(pts,(d.d===0?1:-1)*(w/2+0.6)) : pts, rb=d.d===0? ribbon(sp,w,Math.max(0.7,w*0.45)) : ribbon(sp.slice().reverse(),w,Math.max(0.7,w*0.45)); d.rb=rb; d.pts=pts; d.wpx=w; d3.select(this).attr('d',rb.area); });
     hits.attr('d',d=>d.rb.line);
+    // the soft edge is widest where the returns are silent (the departure) and narrows to nothing at the PEI harbour, which they record
+    A.corrP.attr('d',d=>ribbon(d.pts,d.wpx+14,0).area);
+    gTint.selectAll('path').attr('d',i=>path(colOf(i)));
+    // fade only where the starting point is in view; zoomed in past it, the ribbons run from the edge of the view unfaded
+    A.fadeC.forEach(([c,pl])=>{ const q=p([PLACES[pl].lon,PLACES[pl].lat]), seen=q[0]>=f.x0&&q[0]<=f.x1&&q[1]>=f.y0&&q[1]<=f.y1; c.attr('cx',q[0]).attr('cy',q[1]).attr('r',seen? fadeR : 0); });
     A.hG.attr('transform',i=>`translate(${p([PORTS[i].lon,PORTS[i].lat])})`).select('text').style('display','none');
-    A.hG.select('.hdot').attr('r',t.k>=3?4.5:2).style('fill',i=>t.k>=3&&poLead.has(i)? ccol(poLead.get(i)) : 'var(--ink)');
-    A.placeG.attr('transform',d=>{ const q=PLACES[d.i]; return `translate(${p(d.off?[q.ax,q.ay]:[q.lon,q.lat])})`; });
+    A.hG.select('.hdot').attr('r',t.k>=3?4.5:2).style('fill',i=>t.k>=3&&poLead.has(i)? (SA? SA.col(poLead.get(i)) : ccol(poLead.get(i))) : 'var(--ink)');
+    A.placeG.attr('transform',d=>{ const q=PLACES[d.i]; return `translate(${p(A.pieAt.get(d.i)||(d.off?[q.ax,q.ay]:[q.lon,q.lat]))})`; });
     furn.selectAll('*').remove(); graticuleLabels(furn,p,f,[-75,-70,-65,-60,-55,-50],[40,42,44,46,48,50]);
     const kms=t.k>=8?20:t.k>=3?50:(narrow?100:200); const sb=scaleBar(furn,p,f.x0+18,f.y1-16,kms);
     if(final){
@@ -508,14 +610,36 @@ function renderA(){
   zoomBar('a-zoom',svg,A.zoom,f,()=>d3.geoPath(base0).bounds(peiF)); rove(svg.node());
 
   const cap=document.getElementById('a-cap'); cap.replaceChildren(document.createTextNode(imp()
-    ? 'Lines follow a modelled sea route from each origin to the harbour where the goods were entered; line width shows value. Pie area shows value and slices show SITC category. Britain, France, Bermuda and the West Indies sit at the edge of the map, with an arrow toward them and their distance from Charlottetown. Each colony is drawn at a representative port.'
-    : 'Lines follow a modelled sea route from the harbour of shipment to each destination; line width shows value. Pie area shows value and slices show SITC category. Britain, France, Bermuda and the West Indies sit at the edge of the map, with an arrow toward them and their distance from Charlottetown. Each colony is drawn at a representative port.'));
+    ? 'Lines follow a modelled sea route from each origin to the harbour where the goods were entered; line width shows value. Pie area shows value and slices show SITC category. Britain, France, Bermuda and the West Indies sit at the edge of the map, with an arrow toward them and their distance from Charlottetown. The returns name a colony, not a port, so each colony is tinted, its pie sits on its land, and its routes fade in from it: the courses are modelled from a representative port and drawn with a soft edge that narrows to nothing at the harbour, which the returns do record.'
+    : 'Lines follow a modelled sea route from the harbour of shipment to each destination; line width shows value. Pie area shows value and slices show SITC category. Britain, France, Bermuda and the West Indies sit at the edge of the map, with an arrow toward them and their distance from Charlottetown. The returns name a colony, not a port, so each colony is tinted, its pie sits on its land, and its routes fade in from it: the courses are modelled from a representative port and drawn with a soft edge that narrows to nothing at the harbour, which the returns do record.'));
   cap.append(sup(5), sup(9), document.createTextNode(' Zoom to the Island to see each harbour in the colour of its leading category.')); const un=sum(all.filter(r=>!mappable(r.pl)||!portOK(r.po))); if(un>0){ cap.append(document.createTextNode(` ${gbp(un)} with no mappable ${placeWord()} or harbour is not drawn.`)); cap.append(sup(7)); }
-  const keys=document.getElementById('a-keys'); keys.replaceChildren(); circleKey(keys,`${PlaceWord()} pie area`,A.r,A.r.domain()[1]); lineKey(keys,'Line width',A.w,A.w.domain()[1]);
+  if(both){ cap.replaceChildren(document.createTextNode('Imports and exports side by side: each route carries two lines, one per direction, in the colours of the key, and line width shows value on one scale for both. Pies split each partner’s and harbour’s trade into imports and exports rather than SITC category. The returns name a colony, not a port, so each colony is tinted, its pie sits on its land, and its routes fade in from it. The margin still reads the trade chosen in the bar above.')); cap.append(sup(5), sup(9)); }
+  if(!both&&state.cat>=0) cap.append(document.createTextNode(` With ${CATS[state.cat].label.toLowerCase()} chosen, the pies and harbour bars are split by its SITC divisions instead, the largest in the category’s own colour; the breakdown in the margin names each colour.`));
+  const keys=document.getElementById('a-keys'); keys.replaceChildren(); circleKey(keys,both? 'Pie area' : `${PlaceWord()} pie area`,A.r,A.r.domain()[1]); lineKey(keys,'Line width',A.w,A.w.domain()[1]); if(both) dirKey(keys); if(A.pieAt.size) originKey(keys);
   renderAHarbours(all,rows,poTot);
   setFoot('a-foot'); document.getElementById('a-foot').append(document.createTextNode(' Lambert conformal conic projection, standard parallels 43° and 49° N (main map) and 46° and 47° N (inset); the rectangle on the main map marks the inset.'));
   document.getElementById('a-margin').replaceChildren();
   updateA();
+}
+function dirKey(host){
+  const k=el('div','k'); k.append(el('span','k-t','Direction'));
+  const svg=d3.select(k).append('svg').attr('width',120).attr('height',40).attr('aria-hidden','true');
+  [['Imports',0],['Exports',1]].forEach(([t,d],j)=>{ svg.append('rect').attr('x',2).attr('y',4+j*18).attr('width',26).attr('height',9).style('fill',DIRCOL(d));
+    svg.append('text').attr('x',36).attr('y',8.5+j*18).attr('dy','0.35em').style('font-size','12px').style('fill','var(--ink-2)').text(t); });
+  host.append(k); }
+/* key to how certain each part of the map is: the colony is recorded; the port of departure and the course are not */
+function originKey(host){
+  const k=el('div','k'); k.append(el('span','k-t','What the returns record'));
+  const svg=d3.select(k).append('svg').attr('width',280).attr('height',62).attr('aria-hidden','true'), id='okb'+Math.random().toString(36).slice(2,6);
+  const df=svg.append('defs'); df.append('filter').attr('id',id).attr('x','-20%').attr('y','-60%').attr('width','140%').attr('height','220%').append('feGaussianBlur').attr('stdDeviation',2.5);
+  const lg=df.append('linearGradient').attr('id',id+'g'); lg.append('stop').attr('offset',0).attr('stop-color','var(--flow)').attr('stop-opacity',0); lg.append('stop').attr('offset',.8).attr('stop-color','var(--flow)').attr('stop-opacity',.55);
+  svg.append('rect').attr('x',2).attr('y',2).attr('width',30).attr('height',12).style('fill','var(--flow)').style('fill-opacity',.11).style('stroke','var(--hair)');
+  svg.append('text').attr('x',40).attr('y',8).attr('dy','0.35em').style('font-size','12px').style('fill','var(--ink-2)').text('the colony: recorded');
+  svg.append('rect').attr('x',2).attr('y',25).attr('width',30).attr('height',5).style('fill',`url(#${id}g)`);
+  svg.append('text').attr('x',40).attr('y',27.5).attr('dy','0.35em').style('font-size','12px').style('fill','var(--ink-2)').text('port of departure: not recorded');
+  svg.append('path').attr('d','M2,41L32,47.5L2,54Z').attr('filter',`url(#${id})`).style('fill','var(--flow)').style('fill-opacity',.3);
+  svg.append('text').attr('x',40).attr('y',48).attr('dy','0.35em').style('font-size','12px').style('fill','var(--ink-2)').text('course: modelled, firming to the harbour');
+  host.append(k);
 }
 function renderAHarbours(all,rows,poTot){
   const host=document.getElementById('a-pei'); host.replaceChildren();
@@ -541,7 +665,7 @@ function renderAHarbours(all,rows,poTot){
   A.portG.append('circle').attr('class','node-hit').attr('r',d=>Math.max(12,A.rp(poTot.get(d.i))+3));
   A.portG.each(function(d){ const lt=d3.select(this).select('.po-l'); lt.append('tspan').attr('class','lbl').text(PORTS[d.i].name); if(W>=560) lt.append('tspan').attr('class','lbl-v po-v').attr('dy','1.2em').text(gbpS(poTot.get(d.i)));  });
   bindNode(A.portG.select('.node-hit'),d=>`po:${d.i}`,(t,d)=>tipBreakdown(t,PORTS[d.i].name,rows.filter(r=>r.po===d.i)),d=>`${PORTS[d.i].name}, ${gbp(poTot.get(d.i)||0)}`,updateA);
-  svg.append('text').attr('x',f.x0+12).attr('y',f.y0+24).style('font-family','var(--narrow)').style('font-weight',600).style('font-size','16px').text(imp()?'Inset: harbours of entry':'Inset: harbours of shipment');
+  svg.append('text').attr('x',f.x0+12).attr('y',f.y0+24).style('font-family','var(--narrow)').style('font-weight',600).style('font-size','16px').text(A.mode==='both'? 'Inset: harbours, imports and exports' : imp()?'Inset: harbours of entry':'Inset: harbours of shipment');
   neatline(svg,f); const furn=svg.append('g');
   const layout=(t,final)=>{
     const p=projAt(t), path=d3.geoPath(p);
@@ -561,15 +685,81 @@ function renderAHarbours(all,rows,poTot){
   const pcap=document.getElementById('a-pcap'); pcap.replaceChildren(document.createTextNode(`Pie area shows each harbour’s value and slices show SITC category; the smallest harbours are a single dot in the colour of their leading category, which the harbour list ${W<980?'below':'beside the map'} names for every harbour. ${TOUCH?'Tap':'Hover'} a place or route on the main map to see only its goods here.`)); pcap.append(sup(6));
   const pk=document.getElementById('a-pkeys'); pk.replaceChildren(); circleKey(pk,'Harbour pie area',A.rp,A.rp.domain()[1]);
 }
+/* ---------- "Compare returns": the flow map once per return, all on one scale, then a slopegraph of partners ---------- */
+function renderACompare(){
+  document.getElementById('a-title').textContent = `${DIRS[state.dir]} by ${placeWord()} and harbour, return by return`;
+  const host=document.getElementById('a-compare'); host.replaceChildren();
+  const Wall=host.clientWidth||900, cols=Wall<640? 1 : 3, gap=16, cw=Math.floor((Wall-gap*(cols-1))/cols), ch=Math.round(cw*0.62);
+  const rowsY=YEARS.map((y,j)=>ROWS.filter(r=>r.d===state.dir&&r.y===j&&(state.cat<0||r.cat===state.cat)&&goodsMatch(r.art,r.dk)));
+  const allY=YEARS.map((y,j)=>ROWS.filter(r=>r.d===state.dir&&r.y===j&&mappable(r.pl)&&portOK(r.po)));
+  // one scale for all three maps, fixed by the largest return (before any category or goods filter)
+  const maxPair=d3.max(allY.flatMap(a=>[...d3.rollup(a,v=>d3.sum(v,r=>r.v),r=>r.pl+':'+r.po).values()]))||1;
+  const maxPl=d3.max(allY.flatMap(a=>[...d3.rollup(a,v=>d3.sum(v,r=>r.v),r=>r.pl).values()]))||1;
+  const wS=d3.scaleLinear().domain([0,maxPair]).range([0,Math.max(4,Math.min(9,cw*0.03))]), rS=d3.scaleSqrt().domain([0,maxPl]).range([0,Math.max(10,Math.min(20,cw*0.06))]);
+  const grid=el('div','cmp-grid'); grid.style.gridTemplateColumns=`repeat(${cols}, minmax(0,1fr))`; host.append(grid);
+  const ext={type:'MultiPoint',coordinates:[[-72.2,41.7],[-50.8,41.7],[-72.2,50],[-50.8,50]]};
+  const colOf=i=>COL&&COL.features.find(ft=>ft.properties.name===PLACES[i].name), col=state.cat>=0? ccol(state.cat) : 'var(--flow)';
+  const short=n=>n.replace('United Kingdom','Britain').replace('United States','U.S.').replace('Nova Scotia','N.S.').replace('New Brunswick','N.B.').replace('Newfoundland','Nfld.').replace('Saint-Pierre & Miquelon','St-Pierre').replace('Magdalen Islands','Magdalens');
+  let spots=null;
+  YEARS.forEach((y,j)=>{ const cell=el('figure','cmp-cell'); const cap=el('figcaption','cmp-y'); cap.innerHTML=`<b>${y}</b> <span class="num">${gbpS(sum(rowsY[j]))}</span>`; cell.append(cap); grid.append(cell);
+    const f={x0:1,y0:1,x1:cw-1,y1:ch-1}, p=d3.geoConicConformal().parallels([43,49]).rotate([61.5,0]).fitExtent([[2,2],[cw-2,ch-2]],ext), path=d3.geoPath(p);
+    const rows=rowsY[j], plV=d3.rollup(rows,v=>d3.sum(v,r=>r.v),r=>r.pl);
+    if(!spots){ spots=new Map(); PLACES.forEach((q,i)=>{ const ft=!q.off&&colOf(i); if(ft){ const b=colonySpot(ft,p,f,cw); if(b) spots.set(i,b); } }); }
+    const svg=d3.select(cell).append('svg').attr('viewBox',`0 0 ${cw} ${ch}`).attr('width','100%').style('overflow','hidden').attr('role','img')
+      .attr('aria-label',`${DIRS[state.dir]} in ${y}: `+[...plV].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([pl,v])=>`${PLACES[pl].name} ${gbpS(v)}`).join(', '));
+    svg.append('rect').attr('width',cw).attr('height',ch).style('fill','var(--sea)');
+    svg.append('g').selectAll('path').data(GEO.region.features).join('path').attr('d',path).style('fill',d=>d.properties.pei?'var(--land-pei)':'var(--land)').style('stroke','var(--coast)').style('stroke-width',.4);
+    svg.append('g').selectAll('path').data([...spots.keys()].filter(i=>plV.get(i))).join('path').attr('d',i=>path(colOf(i))).style('fill','var(--flow)').style('fill-opacity',.11);
+    const pairs=d3.rollups(rows.filter(r=>mappable(r.pl)&&portOK(r.po)),v=>d3.sum(v,r=>r.v),r=>r.pl,r=>r.po).flatMap(([pl,a])=>a.map(([po,v])=>({pl,po,v}))).sort((a,b)=>b.v-a.v);
+    svg.append('g').selectAll('path').data(pairs).join('path').attr('d',d=>{ const pts=smoothLine(((DATA.routes[d.pl]||[])[d.po]||[[PLACES[d.pl].ax??PLACES[d.pl].lon,PLACES[d.pl].ay??PLACES[d.pl].lat],[PORTS[d.po].lon,PORTS[d.po].lat]]).map(c=>p(c))), w=Math.max(0.5,wS(d.v));
+      return (state.dir===0? ribbon(pts,w,Math.max(0.5,w*0.45)) : ribbon(pts.slice().reverse(),w,Math.max(0.5,w*0.45))).area; }).style('fill',col).style('opacity',.5);
+    const pl=[...plV].filter(([i])=>mappable(i)).sort((a,b)=>b[1]-a[1]);
+    const items=[];
+    pl.forEach(([i,v])=>{ const q=PLACES[i], a=p(spots.get(i)||(q.off?[q.ax,q.ay]:[q.lon,q.lat])), gg=svg.append('g').attr('transform',`translate(${a})`);
+      pieOfRows(gg.append('g'),rows.filter(r=>r.pl===i),rS);
+      if(v>=10000){ const t=gg.append('text').attr('class','halo').style('font-size',cw<300?'10px':'11.5px'); t.append('tspan').text((j===0? short(q.name)+' ' : '')+gbpS(v));
+        items.push({g:t,x:a[0],y:a[1],r:rS(v),must:true,pref:a[0]>cw*0.7?'w':'e'}); } });
+    placeLabels(items,cw,ch,{x0:3,y0:3,x1:cw-3,y1:ch-3});
+    svg.append('rect').attr('width',cw-1).attr('height',ch-1).attr('x',.5).attr('y',.5).style('fill','none').style('stroke','var(--ink-2)').style('stroke-width',.8); });
+  const note=el('p','caption'); note.textContent=`Line width and pie area are to one scale on all three maps, so a change in size is a change in trade. Figures are given for ${placeWord()}s above £10,000; names on the ${YEARS[0]} map. The year buttons above do not apply here.`; host.append(note);
+  slopegraph(host);
+  const keys=document.getElementById('a-keys'); keys.replaceChildren(); circleKey(keys,'Pie area (small maps)',rS,maxPl); lineKey(keys,'Line width (small maps)',wS,maxPair);
+  document.getElementById('a-cap').replaceChildren(document.createTextNode(`The flow map once for each return, so ${placeWord()}s and routes can be compared across ${yearsList()}. Under the maps, a slopegraph sets each ${placeWord()}’s value in the three returns side by side; the slope of each line is the change.`));
+  setFoot('a-foot');
+}
+function slopegraph(host){
+  const wrap=el('div','slope'); host.append(wrap);
+  const W=Math.max(300,wrap.clientWidth||host.clientWidth||700), narrow=W<520, mL=narrow?112:170, mR=narrow?112:170, top=40, H0=440;
+  const NOPLACE=new Set(['British N. American colonies (unspecified)','Origin not recorded']);
+  const vals=PLACES.map((p,i)=>({i,n:p.name,v:YEARS.map((y,j)=>sum(ROWS.filter(r=>r.d===state.dir&&r.y===j&&r.pl===i&&(state.cat<0||r.cat===state.cat)&&goodsMatch(r.art,r.dk))))})).filter(s=>!NOPLACE.has(s.n)&&Math.max(...s.v)>0);
+  const shown=vals.filter(s=>Math.max(...s.v)>=1000).sort((a,b)=>b.v[YEARS.length-1]-a.v[YEARS.length-1]), rest=vals.filter(s=>Math.max(...s.v)<1000);
+  if(!shown.length){ wrap.append(el('p','m-note','Nothing above £1,000 in any return for this selection.')); return; }
+  const mx=d3.max(shown,s=>d3.max(s.v))||1, y=d3.scaleLinear().domain([0,mx]).range([H0-10,top]), x=d3.scalePoint().domain(YEARS.map((d,j)=>j)).range([mL,W-mR]);
+  const relax=(items,gap)=>{ items.sort((a,b)=>a.y-b.y); for(let k=1;k<items.length;k++) if(items[k].y-items[k-1].y<gap) items[k].y=items[k-1].y+gap; return items; };
+  const L=relax(shown.map(s=>({s,y:y(s.v[0])})),15), R=relax(shown.map(s=>({s,y:y(s.v[YEARS.length-1])})),15), H=Math.max(H0,...L.map(a=>a.y+12),...R.map(a=>a.y+12));
+  const svg=d3.select(wrap).append('svg').attr('viewBox',`0 0 ${W} ${H}`).attr('width','100%').attr('role','img').attr('aria-label',`Slopegraph of ${dirL()} by ${placeWord()}, ${yearsList()}`);
+  svg.append('text').attr('x',W/2).attr('y',14).attr('text-anchor','middle').style('font-family','var(--narrow)').style('font-weight',600).style('font-size','15px').text(`${DIRS[state.dir]} by ${placeWord()}, £ thousands`);
+  YEARS.forEach((yr,j)=>svg.append('text').attr('x',x(j)).attr('y',32).attr('text-anchor','middle').attr('class','grat-l').style('font-size','12px').text(yr));
+  const col=state.cat>=0? ccol(state.cat) : 'var(--flow)', k1=d3.format(',.1f'), k0=d3.format(',.0f');
+  shown.forEach(s=>{ const pts=s.v.map((v,j)=>[x(j),y(v)]); svg.append('path').attr('d','M'+pts.map(q=>q.join(',')).join('L')).style('fill','none').style('stroke',col).style('stroke-width',1.4);
+    pts.forEach((q,j)=>{ if(j>0&&j<pts.length-1) return; svg.append('circle').attr('cx',q[0]).attr('cy',q[1]).attr('r',2.4).style('fill',col); });
+    if(Math.max(...s.v)>=10000) pts.slice(1,-1).forEach((q,jj)=>{ svg.append('circle').attr('cx',q[0]).attr('cy',q[1]).attr('r',7).style('fill','var(--paper)'); svg.append('text').attr('x',q[0]).attr('y',q[1]).attr('dy','0.35em').attr('text-anchor','middle').style('font-size','11px').style('font-variant-numeric','tabular-nums').text(k0(s.v[jj+1]/1000)); }); });
+  const fs=narrow?'12px':'13px';
+  L.forEach(a=>{ const t=svg.append('text').attr('x',x(0)-8).attr('y',a.y).attr('dy','0.35em').attr('text-anchor','end').style('font-size',fs); t.append('tspan').text(a.s.n+'  '); t.append('tspan').style('fill','var(--ink-2)').style('font-variant-numeric','tabular-nums').text(a.s.v[0]? k1(a.s.v[0]/1000) : '–'); });
+  R.forEach(a=>{ const t=svg.append('text').attr('x',x(YEARS.length-1)+8).attr('y',a.y).attr('dy','0.35em').style('font-size',fs); t.append('tspan').style('fill','var(--ink-2)').style('font-variant-numeric','tabular-nums').text((a.s.v[YEARS.length-1]? k1(a.s.v[YEARS.length-1]/1000) : '–')+'  '); t.append('tspan').text(a.s.n); });
+  if(rest.length){ const p=el('p','caption'); p.textContent=`Not drawn, under £1,000 in every return: ${rest.map(s=>`${s.n} (${s.v.map(v=>v? '£'+k0(v) : '–').join(', ')})`).join('; ')}.`; wrap.append(p); }
+}
+
 function updateA(){
-  const k=active(), s=parseKey(k), rows=cur();
-  if(A.flows) A.flows.style('opacity',d=>!k?0.34:(keyMatch(k,{pl:d.pl,po:d.po})?0.9:0.05)).style('fill',state.cat>=0?ccol(state.cat):'var(--flow)');
+  const k=active(), s=parseKey(k), rows=aRows(), both=A.mode==='both';
+  const pieOf=(g,sub,r)=>{ if(both){ const v=[sum(sub.filter(x=>x.d===0)),sum(sub.filter(x=>x.d===1))]; drawDirPie(g,v,r(v[0]+v[1])); return v[0]+v[1]; } return pieOfRows(g,sub,r); };
+  if(A.flows) A.flows.style('opacity',d=>!k?(both?0.6:0.34):(keyMatch(k,{pl:d.pl,po:d.po})?0.9:0.05)).style('fill',d=>both? DIRCOL(d.d) : state.cat>=0?ccol(state.cat):'var(--flow)');
   if(A.hG) A.hG.style('opacity',i=>s&&((s.type!=='place'&&s.po!==i)||(s.type==='place'&&!rows.some(r=>r.pl===s.pl&&r.po===i)))?0.25:1);
-  if(A.placeG) A.placeG.each(function(d){ const sub=s&&s.type!=='place'? rows.filter(r=>r.pl===d.i&&keyMatch(k,r)) : rows.filter(r=>r.pl===d.i); const sums=catSums(sub);
-    drawPie(d3.select(this).select('.pie'),sums,A.r(d3.sum(sums)));
-    const dim=s&&((s.type!=='port'&&s.pl!==d.i)||(s.type==='port'&&d3.sum(sums)===0)); d3.select(this).style('opacity',dim?0.25:1); });
-  if(A.portG) A.portG.each(function(d){ const sub=s&&s.type!=='port'? rows.filter(r=>r.po===d.i&&keyMatch(k,r)) : rows.filter(r=>r.po===d.i); const sums=catSums(sub), v=d3.sum(sums), gg=d3.select(this);
-    drawPie(gg.select('.pie'),sums,A.rp(v)); gg.select('.po-v').text(v>0?gbpS(v):'none');
+  if(A.placeG) A.placeG.each(function(d){ const sub=s&&s.type!=='place'? rows.filter(r=>r.pl===d.i&&keyMatch(k,r)) : rows.filter(r=>r.pl===d.i);
+    const v=pieOf(d3.select(this).select('.pie'),sub,A.r);
+    const dim=s&&((s.type!=='port'&&s.pl!==d.i)||(s.type==='port'&&v===0)); d3.select(this).style('opacity',dim?0.25:1); });
+  if(A.portG) A.portG.each(function(d){ const sub=s&&s.type!=='port'? rows.filter(r=>r.po===d.i&&keyMatch(k,r)) : rows.filter(r=>r.po===d.i), gg=d3.select(this);
+    const v=pieOf(gg.select('.pie'),sub,A.rp); gg.select('.po-v').text(v>0?gbpS(v):'none');
     const dim=s&&((s.type!=='place'&&s.po!==d.i)||(s.type==='place'&&v===0)); gg.style('opacity',dim?0.25:1); });
   renderMargin('a-margin',{pie:false,harbours:true,onChange:updateA});
 }
@@ -919,10 +1109,18 @@ function renderAll(){ hideTip(); renderControls(); renderView(); renderTable(); 
 let rw=0, rt=null;
 new ResizeObserver(()=>{ const w=document.querySelector('.atlas').clientWidth; if(Math.abs(w-rw)<8) return; rw=w; clearTimeout(rt); rt=setTimeout(renderView,120); }).observe(document.querySelector('.atlas'));
 renderNotes(); renderRecon();
+{ const sticky=document.getElementById('sticky'), set=()=>{ const on=getComputedStyle(sticky).position==='sticky'; document.documentElement.style.setProperty('--bar-h',(on? sticky.offsetHeight : 0)+'px'); };
+  new ResizeObserver(set).observe(sticky); addEventListener('resize',set); set(); }
 if(TOUCH) document.querySelectorAll('.zoomrow .zhint').forEach(z=>{ z.textContent='Or pinch with two fingers; drag with two fingers to pan.'; });
 const presBtn=document.getElementById('present');
-presBtn.addEventListener('click',()=>{ const on=!document.body.classList.contains('present'); document.body.classList.toggle('present',on); presBtn.setAttribute('aria-pressed',String(on));
-  presBtn.textContent=on? 'Exit presentation view' : 'Presentation view'; rw=0; renderView(); document.querySelector('.bar').scrollIntoView({block:'start'}); });
+/* presentation view: the whole screen (where the browser allows it), the full width, and only the plate, its controls and its key */
+const setPresent=on=>{ document.body.classList.toggle('present',on); presBtn.setAttribute('aria-pressed',String(on));
+  presBtn.textContent=on? 'Exit presentation view' : 'Presentation view'; rw=0; renderView(); document.querySelector('.bar').scrollIntoView({block:'start'}); };
+presBtn.addEventListener('click',()=>{ const on=!document.body.classList.contains('present'), de=document.documentElement;
+  if(on&&de.requestFullscreen&&document.fullscreenEnabled) de.requestFullscreen().catch(()=>{}).finally(()=>setPresent(true));
+  else { if(!on&&document.fullscreenElement) document.exitFullscreen().catch(()=>{}); setPresent(on); } });
+// leaving full screen with Esc or the browser's own control also leaves presentation view
+document.addEventListener('fullscreenchange',()=>{ if(!document.fullscreenElement&&document.body.classList.contains('present')) setPresent(false); });
 const h0=location.hash.slice(1); setView(VIEWS.includes(h0)?h0:'flow-map',false);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>renderView());
 }
@@ -931,7 +1129,7 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>renderVie
 (function boot(){
   const msg=document.getElementById('loading');
   const get=f=>fetch(f,{cache:'no-cache'}).then(r=>{ if(!r.ok) throw new Error(`${f} returned ${r.status}`); return r.json(); });
-  Promise.all([get('data.json'),get('geo.json')])
-    .then(([data,geo])=>{ msg.remove(); startAtlas(data,geo); })
+  Promise.all([get('data.json'),get('geo.json'),fetch('colonies.json',{cache:'no-cache'}).then(r=>r.ok? r.json() : null).catch(()=>null)])
+    .then(([data,geo,col])=>{ msg.remove(); startAtlas(data,geo,col); })
     .catch(err=>{ msg.textContent=`The atlas could not load its data (${err.message}). data.json and geo.json must sit next to this page.`; });
 })();
