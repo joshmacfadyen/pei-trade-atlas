@@ -4,7 +4,7 @@
   --paper:#ffffff; --ink:#1d1d1b; --ink-2:#4f524a; --muted:#666a60;
   --hair:#d2d5cb; --hair-2:#e7e9e2; --tint:#eef0e9;
   --sea:#ffffff; --land:#dfe2d6; --land-pei:#d0d4c4; --coast:#9ea395; --waterline:#d9e4e8; --grat:#e4e7df; --water:#4f6d7d; --boundary:#868b7f;
-  --flow:#3f6478; --node:#4b4e46;
+  --flow:#3f6478; --node:#4b4e46; --flow-imp:#8f9289; --flow-exp:#3f6478;
   /* SITC sections, keyed by section (X = Other: 7 and 9). Eight hues from the validated categorical palette;
      neighbouring marks stack in the order 0 1 2 3 6 8 4 5, the order that passes every adjacent-pair check. */
   --s0:#256abf; --s1:#eb6834; --s2:#1baf7a; --s3:#eda100; --s6:#e87ba4; --s8:#008300; --s4:#6250d6; --s5:#e34948; --sX:#b1afa7;
@@ -18,7 +18,7 @@
     --paper:#13212b; --ink:#e7ece9; --ink-2:#b8c3c0; --muted:#94a19e;
     --hair:#31404a; --hair-2:#1d2b35; --tint:#1e2d37;
     --sea:#13212b; --land:#26312c; --land-pei:#303c35; --coast:#56635c; --waterline:#1b2c38; --grat:#1a2832; --water:#93b4c5; --boundary:#75837d;
-    --flow:#9cbccd; --node:#a8b4af;
+    --flow:#9cbccd; --node:#a8b4af; --flow-imp:#d9dedb; --flow-exp:#6f9ab2;
     --s0:#3987e5; --s1:#d95926; --s2:#199e70; --s3:#c98500; --s6:#d55181; --s8:#0ca30c; --s4:#9085e9; --s5:#e66767; --sX:#66655f;
     --on-s0:#151714; --on-s1:#151714; --on-s2:#151714; --on-s3:#151714; --on-s6:#151714; --on-s8:#151714; --on-s4:#151714; --on-s5:#151714; --on-sX:#fff;
     color-scheme:dark;
@@ -28,7 +28,7 @@
   --paper:#13212b; --ink:#e7ece9; --ink-2:#b8c3c0; --muted:#94a19e;
   --hair:#31404a; --hair-2:#1d2b35; --tint:#1e2d37;
   --sea:#13212b; --land:#26312c; --land-pei:#303c35; --coast:#56635c; --waterline:#1b2c38; --grat:#1a2832; --water:#93b4c5; --boundary:#75837d;
-  --flow:#9cbccd; --node:#a8b4af;
+  --flow:#9cbccd; --node:#a8b4af; --flow-imp:#d9dedb; --flow-exp:#6f9ab2;
   --s0:#3987e5; --s1:#d95926; --s2:#199e70; --s3:#c98500; --s6:#d55181; --s8:#0ca30c; --s4:#9085e9; --s5:#e66767; --sX:#66655f;
   --on-s0:#151714; --on-s1:#151714; --on-s2:#151714; --on-s3:#151714; --on-s6:#151714; --on-s8:#151714; --on-s4:#151714; --on-s5:#151714; --on-sX:#fff;
   color-scheme:dark;
@@ -79,7 +79,7 @@ sup.n a:hover{color:var(--ink); text-decoration:underline}
 .plate-body{display:grid; grid-template-columns:minmax(0,1fr) minmax(280px, 330px); gap:20px 30px; align-items:start}
 @media (max-width:980px){ .plate-body{grid-template-columns:minmax(0,1fr)} }
 .figcol{display:flex; flex-direction:column; gap:10px; min-width:0}
-.fig svg{display:block; width:100%; height:auto; max-height:calc(100svh - 4rem)}
+.fig svg{display:block; width:100%; height:auto; max-height:calc(100svh - var(--bar-h, 0px) - 4rem)}
 .caption{margin:0; text-wrap:pretty; font-family:var(--serif); font-size:0.9062rem; line-height:1.45; color:var(--ink-2); max-width:78ch}
 .keys{display:flex; flex-wrap:wrap; gap:8px 26px; align-items:flex-end; color:var(--ink-2); font-size:0.7812rem}
 .keys .k{display:flex; flex-direction:column; gap:3px}
@@ -142,6 +142,7 @@ sup.n a:hover{color:var(--ink); text-decoration:underline}
 .k-pct{color:var(--ink-2)}
 .k-bar{grid-column:1 / -1; height:5px; margin-top:4px; position:relative}
 .k-bar i{position:absolute; left:0; top:0; bottom:0; border-radius:0 3px 3px 0}
+.k-ent{grid-column:1 / -1; margin-top:4px; font-size:0.75rem; line-height:1.35; color:var(--ink-2); font-variant-numeric:tabular-nums}
 .harb{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
 .harb > div{padding:6px 6px 8px; margin-inline:-6px; cursor:pointer; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 10px; border-radius:2px}
 .harb > div:hover,.harb > div.is-active{background:var(--hair-2)}
@@ -210,7 +211,7 @@ tfoot td{font-weight:600; border-top:1px solid var(--ink); border-bottom:0}
 .notes code{font-size:0.7812rem; background:var(--hair-2); padding:0 4px; border-radius:2px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
 
 /* tooltip */
-.tip{position:fixed; z-index:20; pointer-events:none; background:var(--paper); color:var(--ink); border:1px solid var(--ink); border-radius:2px; box-shadow:0 3px 12px rgba(0,0,0,.14); padding:10px 12px; min-width:210px; max-width:310px; font-size:0.8125rem}
+.tip{position:fixed; z-index:40; pointer-events:none; background:var(--paper); color:var(--ink); border:1px solid var(--ink); border-radius:2px; box-shadow:0 3px 12px rgba(0,0,0,.14); padding:10px 12px; min-width:210px; max-width:310px; font-size:0.8125rem}
 .tip .t-val{font-size:1.1875rem; font-weight:600; line-height:1.15}
 .tip .t-name{font-weight:600; margin-top:1px}
 .tip .t-sub{color:var(--ink-2); font-size:0.7812rem}
@@ -243,9 +244,34 @@ tfoot td{font-weight:600; border-top:1px solid var(--ink); border-bottom:0}
 .present h1{font-size:clamp(1.25rem, 2vw, 1.625rem)}
 .present .plate{padding-top:6px}
 .present .fig svg{max-height:calc(100svh - 15rem)}
+.present .atlas{max-width:none; padding-block:10px 32px}
 
 /* SITC breakdown in the margin */
 .m-brk{display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--hair-2); padding-top:12px}
 .m-brk h4{margin:0}
 .key.brk > div{padding:4px 0 6px}
 .key.brk .k-name{font-size:0.8438rem}
+
+/* the bar with plates, search, trade and year stays at the top while scrolling (on screens tall and wide enough) */
+@media (min-width:761px) and (min-height:600px){
+  .sticky{position:sticky; top:env(safe-area-inset-top, 0px); z-index:30; background:var(--paper); border-bottom:1px solid var(--hair); margin-inline:-8px; padding-inline:8px; padding-bottom:4px}
+  body::before{content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:31; background:var(--paper)}
+}
+.plate, details.appendix, .notes li, .notes{scroll-margin-top:calc(var(--bar-h, 0px) + 12px)}
+.present .fig svg{max-height:calc(100svh - var(--bar-h, 0px) - 9rem)}
+
+/* breakdown rows: name, value, share, a line across the returns; the bar underneath */
+.key.brk > div{grid-template-columns:minmax(0,1fr) 52px 40px 44px}
+.key.spk > div{grid-template-columns:minmax(0,1fr) 56px 42px 44px}
+.k-spark{display:flex; justify-content:flex-end; align-items:center}
+.k-spark svg{display:block}
+.brk-legend{font-size:0.8125rem}
+
+/* Plate A, "Compare returns": three small maps on one scale, then a slopegraph */
+.compare{display:flex; flex-direction:column; gap:14px}
+.cmp-grid{display:grid; gap:16px}
+.cmp-cell{margin:0; display:flex; flex-direction:column; gap:4px; min-width:0}
+.cmp-y{font-family:var(--narrow); font-size:1rem; display:flex; gap:10px; align-items:baseline}
+.cmp-y .num{font-family:var(--sans); font-size:0.8438rem; color:var(--ink-2); font-variant-numeric:tabular-nums}
+.slope{display:flex; flex-direction:column; gap:6px; margin-top:6px}
+.slope svg text{font-family:var(--sans)}

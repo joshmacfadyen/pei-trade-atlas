@@ -23,6 +23,7 @@
     </div>
   </header>
 
+  <div class="sticky" id="sticky">
   <div class="bar">
     <nav class="contents" role="tablist" aria-label="Plates">
       <button role="tab" id="tab-flow-map" data-view="flow-map" aria-controls="view-flow-map"><span class="pl"><span class="pl-w">Plate </span>A</span><span class="t-long">Flow map with pies</span><span class="t-short">Flow map</span></button>
@@ -46,20 +47,23 @@
   </div>
   <nav class="jump" id="jump" aria-label="Appendices"></nav>
   <div class="pinned" id="pinned" aria-live="polite"></div>
+  </div>
 
   <!-- Plate A -->
   <section class="plate" id="view-flow-map" role="tabpanel" aria-labelledby="h-a">
     <h2 id="h-a"><span class="pl">Plate A</span><span id="a-title"></span></h2>
     <div class="plate-body">
       <div class="figcol">
-        <div class="zoomrow"><div class="zoombar" id="a-zoom" role="group" aria-label="Main map zoom"></div><span class="zhint">Or Ctrl/⌘ + scroll, double-click, and drag to pan.</span></div>
-        <div class="fig" id="a-region"></div>
+        <div class="toolbar"><div class="ctl"><span class="ctl-l" id="lab-amode">Show</span><div class="seg" id="a-mode" role="group" aria-labelledby="lab-amode"></div></div></div>
+        <div class="zoomrow when-map"><div class="zoombar" id="a-zoom" role="group" aria-label="Main map zoom"></div><span class="zhint">Or Ctrl/⌘ + scroll, double-click, and drag to pan.</span></div>
+        <div class="fig when-map" id="a-region"></div>
+        <div class="compare" id="a-compare" hidden></div>
         <p class="caption" id="a-cap"></p>
         <div class="keys" id="a-keys"></div>
-        <div class="zoomrow"><div class="zoombar" id="a-pzoom" role="group" aria-label="Inset zoom"></div></div>
-        <div class="fig" id="a-pei"></div>
-        <p class="caption" id="a-pcap"></p>
-        <div class="keys" id="a-pkeys"></div>
+        <div class="zoomrow when-map"><div class="zoombar" id="a-pzoom" role="group" aria-label="Inset zoom"></div></div>
+        <div class="fig when-map" id="a-pei"></div>
+        <p class="caption when-map" id="a-pcap"></p>
+        <div class="keys when-map" id="a-pkeys"></div>
       </div>
       <div class="margin" id="a-margin" role="group" aria-label="Key and commentary"></div>
     </div>
@@ -126,11 +130,11 @@
       <li id="note-2"><strong>Values.</strong> Figures are decimal pounds converted from the £ s d in the returns; tooltips and the margin also give £ s d. <span id="n-fixed"></span></li>
       <li id="note-3"><strong>SITC codes.</strong> Each entry’s code is its own <code>Commodity_Category</code> cell on the <code>Imports</code> or <code>Exports</code> sheet, checked against the workbook’s <code>SITC 4</code> sheet. Codes are read as text, so leading zeros survive (oats are 0452, not 452). Category, division, group and subgroup are worked out from that code rather than read from the <code>tier_one/two/three</code> columns. Entries whose code is missing from <code>SITC 4</code> would be counted under Other; there are none in this workbook.</li>
       <li id="note-4"><strong>Other</strong> groups <span id="n-other"></span>, so the key has <span id="n-ncat"></span> categories. Category, division, group and subgroup names come from the workbook’s <code>SITC 4</code> sheet.</li>
-      <li id="note-5"><strong>Places.</strong> The returns name a colony or country, not a port, so each is drawn at a representative port: Halifax, Saint John, Boston, Quebec, St. John’s, Havre Aubert and Saint-Pierre. Britain, France, Bermuda and the West Indies lie beyond the map; they are drawn in open water at its edge, on their line of approach, with an arrow toward Liverpool, Saint-Malo, Hamilton and the Caribbean. “St Pierre” is merged with Saint-Pierre &amp; Miquelon, and “Foreign W. Indies” (6 export entries) with West Indies.</li>
+      <li id="note-5"><strong>Places.</strong> The returns name a colony or country, not a port. On Plate A each colony on the map is therefore tinted as a whole and its pie placed on its own land, at the point furthest from its coast and from the map’s edge; its routes are modelled from a representative port (Halifax, Saint John, Boston, Quebec, St. John’s, Havre Aubert and Saint-Pierre) but fade in from the colony, so no single port is shown as the starting point, and each course carries a soft edge to mark it as modelled. The soft edge is widest at the colony and narrows to nothing at the Island harbour, because the harbour of entry or shipment is recorded. When you zoom in past a colony, its routes run in from the edge of the view without fading. Plates B and C still use the representative port. Britain, France, Bermuda and the West Indies lie beyond the map; they are drawn in open water at its edge, on their line of approach, with an arrow toward Liverpool, Saint-Malo, Hamilton and the Caribbean. “St Pierre” is merged with Saint-Pierre &amp; Miquelon, and “Foreign W. Indies” (6 export entries) with West Indies.</li>
       <li id="note-6"><strong>Harbours.</strong> Spelling variants are merged (Murray Harbor/Harbour, Cascumpec/Cascumpeque, St. Peters/St. Peter’s, Pinette/Pinnette). Harbour positions are approximate: each dot sits at the water’s edge of its harbour or bay, up to 3.3 km (Tignish) from the settlement, so that the routes can reach it.</li>
       <li id="note-7"><strong>Not on the maps.</strong> <span id="n-unmapped"></span> These appear in totals, Plate C and the appendix.</li>
       <li id="note-8"><strong>Plate B geometry.</strong> Each place sits on the ring at its compass bearing from Charlottetown. Places closer than a few degrees are nudged apart. Direction is kept and distance is not, so distances are printed. Coastlines throughout are modern (Natural Earth, 1:10m).</li>
-      <li id="note-9"><strong>Sea routes are modelled, not recorded.</strong> The returns give origin and harbour, not the voyage. Each line is the shortest passage by sea between the representative port and the harbour: across the region on a 0.04° (about 4 km) water grid from modern coastlines, kept slightly offshore, and around the Island on a 0.006° (about 0.6 km) grid that follows the bays to the harbour’s shore, straightened wherever open water allows. The Strait of Canso is treated as open water, as it was before the 1955 causeway, and the Chignecto isthmus as closed. Read the lines as plausible tracks, not as any particular ship’s course.</li>
+      <li id="note-9"><strong>Sea routes are modelled, not recorded.</strong> The returns give origin and harbour, not the voyage. Each line is the shortest passage by sea between the representative port and the harbour: across the region on a 0.04° (about 4 km) water grid from modern coastlines, kept slightly offshore, and around the Island on a 0.006° (about 0.6 km) grid that follows the bays to the harbour’s shore, straightened wherever open water allows. The Strait of Canso is treated as open water, as it was before the 1955 causeway, and the Chignecto isthmus as closed. Routes from the United Kingdom are laid by hand instead: south of Newfoundland and Saint-Pierre, through the Cabot Strait into the Gulf, then by the Gulf routes to each harbour (scripts/reroute_uk.py), since ocean shipping from Britain entered the Gulf rather than threading the Strait of Canso. Read the lines as plausible tracks, not as any particular ship’s course.</li>
       <li id="note-10"><strong>Checking a figure.</strong> Appendix B lists every workbook entry behind the current view, with the value as printed in £ s d, the page or Canadiana page link, and the workbook row, so any number on a plate can be traced to its line in the returns. Appendix C sets the entries against the harbours’ printed totals.</li>
     </ol>
   </section>
